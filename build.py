@@ -181,6 +181,7 @@ def head(title, desc, path, schema, noindex=False):
 
 NAV = {}
 LOCS = []
+CITIES = []
 
 
 def header():
@@ -341,7 +342,16 @@ P1_SERVICES = ["/services/24-hour-emergency-locksmith/", "/services/house-lockou
 def render_location(p, by_url):
     body = markdown.Markdown(extensions=["sane_lists", "tables"]).convert(p["body_md"])
     check_links(p, body, by_url)
-    crumbs = [("首頁", "/"), ("服務地區", "/locations/"), (p["name"], p["url"])]
+    crumbs = [("首頁", "/"), ("服務地區", "/locations/")]
+    parent = by_url.get(p.get("parent", ""))
+    if parent:
+        crumbs.append((parent["name"], parent["url"]))
+    crumbs.append((p["name"], p["url"]))
+    kids = [c for c in CITIES if c.get("parent") == p["url"]]
+    city_html = ""
+    if kids:
+        city_html = f'<section class="related"><div class="wrap"><h2>{esc(p["short"])}城市開鎖師傅</h2><ul class="hub-l">' + "".join(
+            f'<li><a class="hub-card" href="{c["url"]}">{icon_svg(c["icon"])}<span><strong>{esc(c["h1"])}</strong><em>{esc(c["lead"])}</em></span></a></li>' for c in kids) + "</ul></div></section>"
     quick = "".join(f'<div><dt>{esc(q["label"])}</dt><dd>{esc(q["value"])}</dd></div>' for q in p["quick"])
     svc = [by_url[u] for u in P1_SERVICES]
     svc_html = "".join(f'<li><a class="hub-card" href="{s["url"]}">{icon_svg(s["icon"])}<span><strong>{esc(p["short"])}{esc(s["name"])}</strong><em>{esc(s["lead"])}</em></span></a></li>' for s in svc)
@@ -373,17 +383,50 @@ def render_location(p, by_url):
 <aside class="side"><div class="tag"><span class="hole" aria-hidden="true"></span><p class="tag-t">重點速覽</p><dl>{quick}</dl>{aka_html(p)}</div>
 <div class="side-cta"><p>人在{esc(p["short"])}被鎖在外面？用國語或粵語打給我們，先報價再出發。</p>{phone_cta()}</div></aside>
 </div>
+{city_html}
 <section class="related" id="area-services"><div class="wrap"><h2>{esc(p["short"])}開鎖服務項目</h2><ul class="hub-l">{svc_html}</ul></div></section>
 {faq_html(p["faq"])}
 <section class="band"><div class="wrap band-in"><p>{esc(p["short"])}開鎖，先講清楚做法和價錢，您同意了我們才動手。</p>{phone_cta("btn btn-brass")}</div></section>''' + footer()
 
 
+REGIONS = [
+    ("西部", ["California", "Washington", "Oregon", "Nevada", "Arizona", "Utah", "Colorado", "Hawaii"]),
+    ("東北部", ["New York", "New Jersey", "Pennsylvania", "Massachusetts", "Connecticut"]),
+    ("南部", ["Texas", "Florida", "Georgia", "North Carolina", "South Carolina", "Virginia", "Maryland", "Tennessee", "Alabama", "Oklahoma"]),
+    ("中西部", ["Illinois", "Michigan", "Ohio", "Indiana", "Minnesota", "Missouri", "Wisconsin"]),
+]
+
+
+def by_region(locs):
+    out = []
+    for label, states in REGIONS:
+        group = [p for p in locs if p["state_en"] in states]
+        if group:
+            out.append((label, group))
+    missing = [p["url"] for p in locs if not any(p["state_en"] in st for _, st in REGIONS)]
+    if missing:
+        warnings.append(f"沒有分區的州頁：{missing}")
+    return out
+
+
+def state_chips(locs):
+    return "".join(f'<div class="chip-g"><p class="mcat">{esc(label)}</p><ul class="state-chips">' + "".join(
+        f'<li><a href="{p["url"]}">{esc(p["short"])}</a></li>' for p in group) + "</ul></div>" for label, group in by_region(locs))
+
+
 def render_locations_hub(locs):
-    items = "".join(f'<li><a class="hub-card" href="{p["url"]}">{icon_svg(p["icon"])}<span><strong>{esc(p["h1"])}</strong><em>{esc(p["lead"])}</em></span></a></li>' for p in locs)
     crumbs = [("首頁", "/"), ("服務地區", "/locations/")]
-    return head("服務地區｜加州、紐約、德州、華盛頓州、麻州開鎖", "我們在美國華人最多的州提供中文開鎖服務：加州、紐約、德州、華盛頓州和麻州，國語粵語溝通，24小時上門開鎖換鎖。", "/locations/", [breadcrumb_ld(crumbs)]) + header() + f'''
-<section class="svc-hero hub-hero"><div class="wrap">{crumbs_html(crumbs)}<h1>服務地區</h1>{qform("/locations/")}<p class="lead">我們從華人最多的州開始：加州、紐約、德州、華盛頓州和麻州。每一州的房子、租屋規定和常見的鎖都不太一樣，所以每州都有一頁專門說明。</p></div></section>
-<div class="wrap hub"><ul class="hub-l">{items}</ul></div>''' + footer()
+    locs = [p for p in locs if not p.get("parent")]
+    n = len(locs)
+    sections = "".join(f'<h2 class="sec-t">{esc(label)}</h2><ul class="hub-l">' + "".join(
+        f'<li><a class="hub-card" href="{p["url"]}">{icon_svg(p["icon"])}<span><strong>{esc(p["h1"])}</strong><em>{esc(p["lead"])}</em></span></a></li>' for p in group) + "</ul>"
+        for label, group in by_region(locs))
+    if CITIES:
+        sections += '<h2 class="sec-t">城市</h2><ul class="hub-l">' + "".join(
+            f'<li><a class="hub-card" href="{c["url"]}">{icon_svg(c["icon"])}<span><strong>{esc(c["h1"])}</strong><em>{esc(c["lead"])}</em></span></a></li>' for c in CITIES) + "</ul>"
+    return head(f"服務地區｜全美{n}州華人開鎖師傅", f"我們在全美{n}個州提供中文開鎖服務，從加州、紐約、德州到夏威夷。每州一頁，說明當地的房子、天氣和常見的門鎖問題，國語粵語上門。", "/locations/", [breadcrumb_ld(crumbs)]) + header() + f'''
+<section class="svc-hero hub-hero"><div class="wrap">{crumbs_html(crumbs)}<h1>服務地區</h1>{qform("/locations/")}<p class="lead">我們在全美{n}個州上門開鎖。每一州的房子、天氣、租屋規定和常見的鎖都不太一樣，所以每州都有一頁專門說明，找您住的州就好。</p></div></section>
+<div class="wrap hub">{sections}</div>''' + footer()
 
 
 def render_blog(p, by_url):
@@ -505,7 +548,7 @@ def render_home(services, posts):
 <li><span class="sn">03</span><h3>核對身分再開門</h3><p>先看證件和地址證明，然後選最不傷鎖的方法。</p></li>
 <li><span class="sn">04</span><h3>當面測試</h3><p>每把鑰匙、每道鎖都當著您的面試過，您確認沒問題我們才走。</p></li>
 </ol></div></section>
-<section class="cats"><div class="wrap"><h2 class="sec-t">服務地區</h2><ul class="hub-l">{"".join(f'<li><a class="hub-card" href="{q["url"]}">{icon_svg(q["icon"])}<span><strong>{esc(q["h1"])}</strong><em>{esc(q["lead"])}</em></span></a></li>' for q in LOCS)}</ul><p class="more"><a href="/locations/">查看所有服務地區</a></p></div></section>
+<section class="cats"><div class="wrap"><h2 class="sec-t">服務地區</h2><div class="chips">{state_chips(LOCS)}</div><p class="more"><a href="/locations/">查看所有服務地區</a></p></div></section>
 <section class="cats"><div class="wrap"><h2 class="sec-t">開鎖知識</h2><ul class="hub-l">{blog}</ul><p class="more"><a href="/blog/">看更多開鎖與防盜知識</a></p></div></section>
 {faq_html(faq)}
 <section class="band"><div class="wrap band-in"><p>現在就被鎖在門外？先從這裡開始。</p><a class="btn btn-brass" href="/services/24-hour-emergency-locksmith/">24小時緊急開鎖</a></div></section>''' + footer()
@@ -599,7 +642,8 @@ def main():
     posts = sorted([p for p in pages if p["type"] == "blog"], key=lambda p: p.get("order", 99))
     others = [p for p in pages if p["type"] == "page"]
     locs = sorted([p for p in pages if p["type"] == "location"], key=lambda p: p.get("order", 99))
-    LOCS[:] = locs
+    CITIES[:] = [p for p in locs if p.get("parent")]
+    LOCS[:] = [p for p in locs if not p.get("parent")]
     for key, *_ in CATEGORIES:
         NAV[key] = sorted([p for p in services if p["category"] == key], key=lambda p: p.get("order", 99))
     def links_of(q):
